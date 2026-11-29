@@ -11,14 +11,24 @@ import time
 NAME = "win32"
 
 
+_procs = []  # ours, whatever the exe is called (taskkill only matches pico8.exe)
+
+
 def launch(argv, cwd, width, height):
-    return subprocess.Popen(argv, close_fds=True, cwd=cwd,
-                            creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP)
+    p = subprocess.Popen(argv, close_fds=True, cwd=cwd,
+                         creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP)
+    _procs.append(p)
+    return p
 
 
 def kill_all():
+    ours = [p for p in _procs if p.poll() is None]
+    for p in ours:
+        p.kill()
+        p.wait()
+    _procs.clear()
     r = subprocess.run(["taskkill", "/IM", "pico8.exe", "/F"], capture_output=True)
-    return r.returncode == 0
+    return r.returncode == 0 or bool(ours)
 
 
 def describe(pid):
