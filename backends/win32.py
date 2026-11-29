@@ -116,10 +116,13 @@ def key(name, down):
 
 def focus(hwnd):
     u = _u32()
-    _key(0x12, 0x38, 0, True)
-    _key(0x12, 0x38, 0, False)   # alt tap lets a background process take foreground
-    u.SetForegroundWindow(hwnd)
-    time.sleep(0.5)
+    if u.GetForegroundWindow() != hwnd:
+        # alt tap lets a background process take foreground. Only when needed: a lone Alt
+        # landing in an already-foreground window arms its menu, which eats the next key press
+        _key(0x12, 0x38, 0, True)
+        _key(0x12, 0x38, 0, False)
+        u.SetForegroundWindow(hwnd)
+        time.sleep(0.5)
     return u.GetForegroundWindow() == hwnd
 
 
