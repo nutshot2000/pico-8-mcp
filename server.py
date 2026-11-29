@@ -972,7 +972,8 @@ Claude can reference it automatically when needed."""
             pid = p8tools.run_cart(arguments["cart_path"], arguments.get("width", 1024), arguments.get("height", 1024), restart=restart)
             return text(f"PICO-8 launched (pid {pid}) running {arguments['cart_path']}"
                         + (" (any previous PICO-8 window was closed)" if restart else " (existing PICO-8 windows left running)")
-                        + ". Window tools now target this pid. Use play_script to play it in real time, capture_game to look.")
+                        + ". Window tools now target this pid. Use play_script to play it in real time, capture_game to look."
+                        + (f"\n{n}" if (n := p8tools.backends.get().describe(pid)) else ""))
 
         if name == "stop_cart":
             return text(p8tools.stop_cart())

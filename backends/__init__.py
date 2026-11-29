@@ -20,6 +20,7 @@ import sys
 
 _REGISTRY = {
     "win32": ("backends.win32", lambda: os.name == "nt"),
+    "xvfb": ("backends.xvfb", lambda: sys.platform.startswith("linux")),
 }
 
 _backend = None
