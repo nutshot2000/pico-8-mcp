@@ -1,0 +1,25 @@
+name: ci
+on: [push, pull_request]
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      PYTHONUTF8: 1  # tool output has emoji; the Windows console is cp1252
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: astral-sh/setup-uv@v6
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y xvfb
+      - run: uv sync
+      - run: uv run python test_server.py
+      - run: uv run python test_code_tools.py
+      - run: uv run python test_tools.py
+      # PICO-8 is commercial, so CI drives tests/stub_window.py; run --real locally
+      - run: uv run python test_window.py
