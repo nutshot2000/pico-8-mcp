@@ -33,6 +33,9 @@ try:
     assert ImageChops.difference(idle, after).getbbox() is None, "idle frames differ"
     events = STUB_LOG.read_text().split("\n") if STUB_LOG.exists() else ["(real PICO-8: no event log)"]
     assert ImageChops.difference(idle, held).getbbox(), f"holding z changed nothing; stub saw: {' | '.join(events)}"
+    # PICO-8 looks for load()'s carts in root_path: the cart's own folder, for multicarts
+    if STUB_LOG.exists() and backends.get().NAME == "xvfb":
+        assert f"root_path {HERE / 'tests'}{os.sep}" in events, f"root_path not the cart's folder: {events[0]}"
     print("PASS", backends.get().NAME, title, log)
 finally:
     p8tools.stop_cart()

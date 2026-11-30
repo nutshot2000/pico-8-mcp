@@ -45,8 +45,10 @@ def launch(argv, cwd, width, height):
     xvfb, display = _start_xvfb(width, height)
     home = tempfile.mkdtemp(prefix="pico8-mcp-")
     env = {**os.environ, "DISPLAY": display, "SDL_VIDEODRIVER": "x11"}
-    # private -home/-desktop: the user's config, saves and screenshots stay untouched
-    cmd = [*argv, "-home", home, "-desktop", home, "-windowed", "1"]
+    # private -home/-desktop: the user's config, saves and screenshots stay untouched. root_path
+    # = the cart's folder, so a multicart's load("other.p8") finds its siblings (PICO-8 saves
+    # -root_path into config.txt on exit: only safe with a private home, so not on Windows)
+    cmd = [*argv, "-home", home, "-desktop", home, "-windowed", "1", "-root_path", cwd + os.sep]
     # stdout must not inherit the MCP server's: it is the JSON-RPC channel
     with open(os.path.join(home, "pico8.log"), "wb") as log:
         proc = subprocess.Popen(cmd, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log,

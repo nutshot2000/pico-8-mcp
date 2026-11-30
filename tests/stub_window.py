@@ -7,6 +7,7 @@ ap = argparse.ArgumentParser(add_help=False)  # -home would parse as -h
 ap.add_argument("-width", type=int, default=512)
 ap.add_argument("-height", type=int, default=512)
 ap.add_argument("-run")
+ap.add_argument("-root_path")
 a, _ = ap.parse_known_args()
 
 root = tk.Tk()
@@ -15,6 +16,7 @@ c = tk.Canvas(root, width=a.width, height=a.height, bg="#1d2b53", highlightthick
 c.pack()
 w, h = a.width, a.height
 log = open(os.environ.get("STUB_LOG", os.devnull), "w", buffering=1)
+print("root_path", a.root_path, file=log)
 
 
 def on(e):
