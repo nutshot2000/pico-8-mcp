@@ -35,8 +35,9 @@ for everything else. Never hand-type `__gfx__` / `__sfx__` / `__music__` hex.
      normal; pass `size=16` with the top-left indices to see it whole.
 5. **Look at it** only when needed: `run_cart`, then `play_script` for real-time play (one call:
    `down:x down:right wait:200 shot shot up:x` - holds keys while it screenshots, returns a filmstrip) or
-   `capture_game` for a still. Separate send_keys/capture calls are too slow for action games. `run_cart` kills
-   any running PICO-8 by default - if the user may be playing, pass `restart=false`; the window tools then
+   `capture_game` for a still. Separate send_keys/capture calls are too slow for action games. On Windows
+   `run_cart` kills any running PICO-8 by default - if the user may be playing, pass `restart=false` (on Linux
+   carts run on a private display and only your own are stopped); the window tools then
    target the process you launched by pid, never their window. `patches` match exact current text - re-read
    the cart before patching after any edit.
 

@@ -11,7 +11,6 @@ Everything here works on the .p8 text format directly. Key PICO-8 facts baked in
   - __music__ rows are "flags ch0ch1ch2ch3"; a channel of 0x41+n means muted
 """
 import base64
-import ctypes
 import io
 import os
 import re
@@ -21,6 +20,8 @@ import time
 from pathlib import Path
 
 import shutil
+
+import backends
 
 _CANDIDATES = [
     r"C:\Program Files (x86)\PICO-8\pico8.exe",
@@ -287,108 +288,34 @@ printh("peak frame cpu="..flr(__sim_pk*100).."%{'' if draw else ' (update only -
     return r
 
 
-# ----------------------------------------------------------------------------- run / capture (Windows)
-IS_WIN = os.name == "nt"
-
-
-def _kill_pico8():
-    if IS_WIN:
-        r = subprocess.run(["taskkill", "/IM", "pico8.exe", "/F"], capture_output=True)
-    else:
-        r = subprocess.run(["pkill", "-f", "pico8"], capture_output=True)
-    return r.returncode == 0
-
-
+# ----------------------------------------------------------------------------- run / capture (backends/)
 _last_pid = None   # window tools target the cart we launched, never somebody else's PICO-8
 _launched_at = 0.0
 BOOT_SECONDS = 4.0  # PICO-8 shows "booting cartridge.." for a while AFTER the window title changes
 
 
+def _pico8_cmd():
+    """argv prefix that starts PICO-8 (tests swap in a stand-in window)."""
+    return [_find_pico8()]
+
+
 def run_cart(cart_path, width=1024, height=1024, restart=True):
     global _last_pid, _launched_at
-    exe = _find_pico8()
+    b = backends.get()
+    cmd = _pico8_cmd()
     if restart:
-        _kill_pico8()
+        b.kill_all()
         time.sleep(0.3)
-    kw = {"close_fds": True, "cwd": str(Path(cart_path).resolve().parent)}
-    if IS_WIN:
-        kw["creationflags"] = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
-    else:
-        kw["start_new_session"] = True
-    proc = subprocess.Popen([exe, "-width", str(width), "-height", str(height), "-run", str(Path(cart_path).resolve())], **kw)
+    cart = Path(cart_path).resolve()
+    proc = b.launch([*cmd, "-width", str(width), "-height", str(height), "-run", str(cart)],
+                    cwd=str(cart.parent), width=width, height=height)
     _last_pid = proc.pid
     _launched_at = time.time()
     return proc.pid
 
 
 def stop_cart():
-    return "stopped" if _kill_pico8() else "no pico8 process was running"
-
-
-_user32 = None
-
-
-def _u32():
-    global _user32
-    if not IS_WIN:
-        raise RuntimeError("send_keys/capture_game drive the window through Win32 and are Windows-only; "
-                           "use simulate_cart for headless testing on this platform")
-    if _user32 is None:
-        _user32 = ctypes.windll.user32
-        try:
-            _user32.SetProcessDPIAware()
-        except Exception:
-            pass
-    return _user32
-
-
-def _find_window(title_substr="PICO-8", pid=None):
-    """(hwnd, title) of the PICO-8 window to drive.
-
-    pid given: that process's window or an error. Otherwise the window of the
-    last cart run_cart launched if it is still open, else the first window
-    titled like PICO-8's own ("PICO-8" / "CART.P8 (PICO-8)")."""
-    u = _u32()
-    found = []
-    EnumProc = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
-
-    def cb(hwnd, _):
-        if u.IsWindowVisible(hwnd):
-            n = u.GetWindowTextLengthW(hwnd)
-            if n:
-                buf = ctypes.create_unicode_buffer(n + 1)
-                u.GetWindowTextW(hwnd, buf, n + 1)
-                if title_substr.lower() in buf.value.lower():
-                    wp = ctypes.c_ulong()
-                    u.GetWindowThreadProcessId(ctypes.c_void_p(hwnd), ctypes.byref(wp))
-                    found.append((hwnd, buf.value, wp.value))
-        return True
-
-    u.EnumWindows(EnumProc(cb), 0)
-    if pid:
-        mine = [w for w in found if w[2] == int(pid)]
-        if not mine:
-            raise RuntimeError(f"no PICO-8 window for pid {pid} - it has not opened yet or was closed")
-        return mine[0][:2]
-    if _last_pid:
-        mine = [w for w in found if w[2] == _last_pid]
-        if mine:
-            return mine[0][:2]
-    # PICO-8's own window is "PICO-8" or "CART.P8 (PICO-8)"; a browser tab titled
-    # "...pico-8-mcp..." must not win just because it is higher in z-order
-    real = [w for w in found if w[1].upper() == "PICO-8" or w[1].upper().endswith("(PICO-8)")]
-    return (real or found or [(None, None)])[0][:2]
-
-
-def _alive(pid):
-    k = ctypes.windll.kernel32
-    h = k.OpenProcess(0x1000, False, int(pid))   # PROCESS_QUERY_LIMITED_INFORMATION
-    if not h:
-        return False
-    code = ctypes.c_ulong()
-    ok = k.GetExitCodeProcess(h, ctypes.byref(code))
-    k.CloseHandle(h)
-    return bool(ok) and code.value == 259          # STILL_ACTIVE
+    return "stopped" if backends.get().kill_all() else "no pico8 process was running"
 
 
 def _target_window(pid=None, wait=10):
@@ -397,56 +324,38 @@ def _target_window(pid=None, wait=10):
     Right after run_cart the process exists but its window does not yet; without
     waiting, a call would fail, or worse fall back to another PICO-8 window the
     user has open. If our launched cart is still running we wait for ITS window."""
-    if not pid and _last_pid and not _alive(_last_pid):
+    b = backends.get()
+    if not pid and _last_pid and not b.alive(_last_pid):
         raise RuntimeError(f"the cart run_cart launched (pid {_last_pid}) has closed - run_cart again, or pass "
                            "pid=... to drive another PICO-8 window on purpose")
     want = pid or _last_pid
     t_end = time.time() + wait
     while True:
         try:
-            hwnd, title = _find_window(pid=want) if want else _find_window()
+            hwnd, title = b.find_window(pid=want) if want else b.find_window()
         except RuntimeError:
             hwnd, title = None, None
         if hwnd:
             return hwnd, title
-        if time.time() > t_end or (want and not _alive(want)):
+        if time.time() > t_end or (want and not b.alive(want)):
             if want:
                 raise RuntimeError(f"no window for PICO-8 pid {want} after waiting - it closed or failed to start")
             raise RuntimeError("no PICO-8 window found - call run_cart first")
         time.sleep(0.2)
 
 
-# vk, scancode, extended
-KEYMAP = {
-    "x": (0x58, 0x2D, 0), "z": (0x5A, 0x2C, 0), "c": (0x43, 0x2E, 0), "v": (0x56, 0x2F, 0),
-    "up": (0x26, 0x48, 1), "down": (0x28, 0x50, 1), "left": (0x25, 0x4B, 1), "right": (0x27, 0x4D, 1),
-    "enter": (0x0D, 0x1C, 0), "esc": (0x1B, 0x01, 0), "p": (0x50, 0x19, 0), "space": (0x20, 0x39, 0),
-    "r": (0x52, 0x13, 0), "f6": (0x75, 0x40, 0),
-    "w": (0x57, 0x11, 0), "a": (0x41, 0x1E, 0), "s": (0x53, 0x1F, 0), "d": (0x44, 0x20, 0),
-    "q": (0x51, 0x10, 0), "e": (0x45, 0x12, 0), "shift": (0x10, 0x2A, 0), "ctrl": (0x11, 0x1D, 0),
-}
-
-
-def _key(vk, sc, ext, down):
-    fl = (0x1 if ext else 0) | (0 if down else 0x2)
-    _u32().keybd_event(vk, sc, fl, 0)
-
-
-def _focus(hwnd):
-    u = _u32()
-    _key(0x12, 0x38, 0, True)
-    _key(0x12, 0x38, 0, False)   # alt tap lets a background process take foreground
-    u.SetForegroundWindow(hwnd)
-    time.sleep(0.5)
-    return u.GetForegroundWindow() == hwnd
+def _check_key(b, name):
+    if name not in b.KEYS:
+        raise ValueError(f"unknown key {name!r}; known: {', '.join(b.KEYS)}")
 
 
 def send_keys(keys, hold_ms=80, gap_ms=120, pid=None):
-    """keys: space separated names from KEYMAP; 'wait:N' sleeps N ms; 'hold:name:N' holds a key N ms."""
+    """keys: space separated key names (backend KEYS); 'wait:N' sleeps N ms; 'hold:name:N' holds a key N ms."""
+    b = backends.get()
     hwnd, title = _target_window(pid)
     if not hwnd:
         raise RuntimeError("no PICO-8 window found - call run_cart first")
-    ok = _focus(hwnd)
+    ok = b.focus(hwnd)
     sent = []
     for tok in keys.split():
         if tok.startswith("wait:"):
@@ -456,12 +365,10 @@ def send_keys(keys, hold_ms=80, gap_ms=120, pid=None):
         if tok.startswith("hold:"):
             _, tok, ms = tok.split(":")
             hold = int(ms)
-        if tok not in KEYMAP:
-            raise ValueError(f"unknown key {tok!r}; known: {', '.join(KEYMAP)}, wait:MS, hold:KEY:MS")
-        vk, sc, ext = KEYMAP[tok]
-        _key(vk, sc, ext, True)
+        _check_key(b, tok)
+        b.key(tok, True)
         time.sleep(hold / 1000)
-        _key(vk, sc, ext, False)
+        b.key(tok, False)
         time.sleep(gap_ms / 1000)
         sent.append(tok)
     return {"window": title, "focused": ok, "sent": sent}
@@ -477,28 +384,11 @@ def capture_window(max_size=512, pid=None):
 
 def _grab(pid=None, max_size=512, hwnd=None, title=None):
     """PIL image of the PICO-8 window's client area."""
-    from PIL import ImageGrab
     if hwnd is None:
         hwnd, title = _target_window(pid)
     if not hwnd:
         raise RuntimeError("no PICO-8 window found - call run_cart first")
-    u = _u32()
-    # the grab copies screen pixels, so a window covering ours would be captured instead
-    if u.GetForegroundWindow() != hwnd:
-        _focus(hwnd)
-
-    class RECT(ctypes.Structure):
-        _fields_ = [("l", ctypes.c_long), ("t", ctypes.c_long), ("r", ctypes.c_long), ("b", ctypes.c_long)]
-
-    class POINT(ctypes.Structure):
-        _fields_ = [("x", ctypes.c_long), ("y", ctypes.c_long)]
-
-    rc = RECT()
-    u.GetClientRect(hwnd, ctypes.byref(rc))
-    pt = POINT(0, 0)
-    u.ClientToScreen(hwnd, ctypes.byref(pt))
-    box = (pt.x, pt.y, pt.x + rc.r, pt.y + rc.b)
-    img = ImageGrab.grab(bbox=box, all_screens=True)
+    img = backends.get().grab(hwnd)
     if max_size and max(img.size) > max_size:
         img = img.resize((max_size, int(img.size[1] * max_size / img.size[0])))
     return img, title
@@ -523,14 +413,14 @@ def play_script(script, pid=None, shot_size=256, wait_ready=True):
         # the title flips to the cart name while "booting cartridge.." is still on screen
         if not pid or int(pid) == _last_pid:
             time.sleep(max(0.3, _launched_at + BOOT_SECONDS - time.time()))
-    _focus(hwnd)
+    b = backends.get()
+    b.focus(hwnd)
     held, shots, log = set(), [], []
     t0 = time.time()
 
     def key(name, down):
-        if name not in KEYMAP:
-            raise ValueError(f"unknown key {name!r}; known: {', '.join(KEYMAP)}")
-        _key(*KEYMAP[name], down)
+        _check_key(b, name)
+        b.key(name, down)
         (held.add if down else held.discard)(name)
 
     try:
@@ -558,7 +448,7 @@ def play_script(script, pid=None, shot_size=256, wait_ready=True):
                 raise ValueError(f"unknown token {tok!r}: use down:K up:K tap:K hold:K:MS wait:MS shot")
     finally:
         for name in list(held):
-            _key(*KEYMAP[name], False)
+            b.key(name, False)
     if not shots:
         return None, title, log
     cols = min(4, len(shots))

@@ -45,8 +45,9 @@ uv sync
 ```
 
 PICO-8 is auto-detected in the usual install locations on Windows, macOS and Linux, or set `PICO8_EXE` to the
-executable path. The window tools (`run_cart`, `play_script`, `send_keys`, `capture_game`) are Windows-only for now; everything
-else, including headless simulation, is cross-platform.
+executable path. The window tools (`run_cart`, `play_script`, `send_keys`, `capture_game`) work on Windows and
+Linux; everything else, including headless simulation, is cross-platform. On Linux they need Xvfb
+(`apt install xvfb`, `zypper in xorg-x11-server-Xvfb`, `dnf install xorg-x11-server-Xvfb`).
 
 ### Claude Code
 
@@ -141,13 +142,19 @@ returns `SUMMARY over 12 runs: min=… avg=… max=…` plus each run's log, and
   unless `real_cartdata`
 - **run_headless** `(cart_path, driver_lua, timeout)`
 
-### Window control (Windows)
+### Window control (Windows, Linux)
+- Windows drives the real PICO-8 window on your desktop.
+- Linux runs each cart on its own private Xvfb display with a private `-home`, so it never touches your desktop,
+  focus or PICO-8 config. Works under X11 and Wayland. `run_cart` returns an `ffplay -f x11grab ...` command to
+  watch it live.
 - **run_cart** `(cart_path, width=1024, height=1024, restart=true)` — `restart=true` closes any PICO-8 already
   running; pass `false` when a human may be playing in their own window. The window tools below then target
   the launched process by pid, never someone else's PICO-8 (or a browser tab with "pico-8" in its title)
   - and they wait for it: call them straight after `run_cart` and they wait for its window (and for PICO-8's
   boot text to clear) instead of failing. If that cart has closed they stop with an error rather than fall
-  back to another window; pass `pid` to drive a different PICO-8 window on purpose
+  back to another window; pass `pid` to drive a different PICO-8 window on purpose. On Linux PICO-8's
+  `root_path` is set to the cart's folder, so a multicart's `load("other.p8")` finds its sibling carts (not on
+  Windows: PICO-8 would save it into your own config.txt)
 - **play_script** `(script, pid?, shot_size=256)` — real-time input in one call: `down:KEY up:KEY tap:KEY
   hold:KEY:MS wait:MS shot`; keys stay held until released, all are released at the end, and it waits for the
   cart to finish booting (keys sent during boot are lost). Returns a numbered filmstrip plus shot timings
@@ -187,9 +194,16 @@ uv run python test_p8tools.py my.p8      # or your own cart
 uv run python test_tools.py              # the analysis-tool smoke tests take the same optional cart argument
 ```
 
-`server.py` registers the MCP tools; `p8tools.py` holds the simulator, window control and data authoring;
-`shrinko8/` is the analysis submodule. Contributions welcome — a macOS/Linux capture backend and a `set_map`
-tool are the obvious next additions.
+```bash
+uv run python test_window.py             # window tools against a stand-in window (what CI runs)
+uv run python test_window.py --real      # ...against real PICO-8
+```
+
+`server.py` registers the MCP tools; `p8tools.py` holds the simulator, window control logic and data authoring;
+`backends/` holds the per-platform window primitives (`win32.py`, `xvfb.py`; the interface is in
+`backends/__init__.py`); `shrinko8/` is the analysis submodule. CI runs on Linux and Windows using
+`tests/stub_window.py`, since PICO-8 itself can't be installed there. Contributions welcome — a macOS backend
+and a `set_map` tool are the obvious next additions.
 
 ## License
 

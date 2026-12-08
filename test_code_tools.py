@@ -21,6 +21,7 @@ cart_dir = str(Path(cart_path).parent)
 async def test_analyze():
     print("=== Testing analyze_cart ===")
     result = await server_module.call_tool("analyze_cart", {"cart_path": cart_path})
+    assert not result[0].text.startswith("Error"), result[0].text
     print(result[0].text)
     print()
 
@@ -30,12 +31,14 @@ async def test_search():
         "pattern": "function ",
         "path": cart_path
     })
+    assert not result[0].text.startswith("Error"), result[0].text
     print(result[0].text[:500] + "..." if len(result[0].text) > 500 else result[0].text)
     print()
 
 async def test_list():
     print("=== Testing list_carts ===")
     result = await server_module.call_tool("list_carts", {"directory": cart_dir})
+    assert not result[0].text.startswith("Error"), result[0].text
     print(result[0].text)
     print()
 
