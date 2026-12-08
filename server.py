@@ -176,8 +176,10 @@ async def list_tools() -> list[Tool]:
         ),
         Tool(
             name="run_cart",
-            description=("Launch the cart in a real PICO-8 window. By default this KILLS any PICO-8 already running - if a human "
-                         "may be playing in their own window, pass restart=false to leave it alone (a second window opens). "
+            description=("Launch the cart in a real PICO-8 window. On Windows this by default KILLS any PICO-8 already running - if a "
+                         "human may be playing in their own window, pass restart=false to leave it alone (a second window opens). "
+                         "On Linux the cart runs on its own private Xvfb display (invisible; the result says how to watch) and "
+                         "restart only stops carts run_cart launched. "
                          "Default window 1024x1024 (PICO-8's screen is always 128x128; only the window scales). The window tools "
                          "(play_script, send_keys, capture_game) then target THIS window by pid, never another PICO-8 the user has "
                          "open. Use play_script to play it in real time. Prefer simulate_cart for anything measurable; use this "
@@ -971,8 +973,9 @@ Claude can reference it automatically when needed."""
             restart = arguments.get("restart", True)
             pid = p8tools.run_cart(arguments["cart_path"], arguments.get("width", 1024), arguments.get("height", 1024), restart=restart)
             return text(f"PICO-8 launched (pid {pid}) running {arguments['cart_path']}"
-                        + (" (any previous PICO-8 window was closed)" if restart else " (existing PICO-8 windows left running)")
-                        + ". Window tools now target this pid. Use play_script to play it in real time, capture_game to look.")
+                        + (" (earlier PICO-8 stopped)" if restart else " (existing PICO-8 windows left running)")
+                        + ". Window tools now target this pid. Use play_script to play it in real time, capture_game to look."
+                        + (f"\n{n}" if (n := p8tools.backends.get().describe(pid)) else ""))
 
         if name == "stop_cart":
             return text(p8tools.stop_cart())

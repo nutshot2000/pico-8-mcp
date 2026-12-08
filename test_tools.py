@@ -20,12 +20,14 @@ cart_path = sys.argv[1] if len(sys.argv) > 1 else str(Path(__file__).parent / "e
 async def test_validate():
     print("=== Testing validate_cart ===")
     result = await server_module.call_tool("validate_cart", {"cart_path": cart_path})
+    assert not result[0].text.startswith("Error"), result[0].text
     print(result[0].text)
     print()
 
 async def test_read_code():
     print("=== Testing read_cart (code only) ===")
     result = await server_module.call_tool("read_cart", {"cart_path": cart_path, "section": "code"})
+    assert not result[0].text.startswith("Error"), result[0].text
     # Just print first 500 chars of code
     print(result[0].text[:500] + "...")
     print()
